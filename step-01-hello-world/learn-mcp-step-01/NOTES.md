@@ -2,44 +2,74 @@
 
 ## Live Worker URL
 ```
-https://learn-mcp-step-01.<your-subdomain>.workers.dev/mcp
+https://learn-mcp-step-01.nazia-siraj.workers.dev/mcp
 ```
-*(Replace `<your-subdomain>` after running `npm run deploy`)*
 
-## Local Test Results
-All tests passed against `http://127.0.0.1:8788/mcp`:
+## What Was Built
+A minimal remote MCP server on Cloudflare Workers, stateless, using Streamable HTTP at `/mcp`:
+- `createMcpHandler(createServer)` from `agents/mcp/server` with MCP SDK v2 (`@modelcontextprotocol/server` 2.3.1)
+- A fresh `McpServer` is built per request by the `createServer()` factory — nothing per-request lives in module scope
+- Tools: `greet` (name → greeting) and `get_time` (optional IANA timezone → current time), both Zod 4 schemas wrapped in `z.object(...)`, both `readOnlyHint: true`
+
+## How to Run, Test and Deploy
+
+Run locally (from this `learn-mcp-step-01` folder):
+```bash
+npm install
+npm run dev        # local Worker on http://127.0.0.1:8787/mcp
+```
+
+Test locally with curl (the `Accept` header is required, otherwise the server returns `-32000 Not Acceptable`):
+```bash
+curl -s -X POST http://127.0.0.1:8787/mcp \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"greet","arguments":{"name":"Nazia"}}}'
+```
+
+Concurrent statelessness test (20 parallel `greet` calls, each must get its own name back):
+```bash
+node scripts/concurrent-test.mjs http://127.0.0.1:8787/mcp
+```
+
+Typecheck:
+```bash
+npm run typecheck
+```
+
+Deploy (needs your own Cloudflare login — browser approval is manual):
+```bash
+npx wrangler login
+npm run deploy     # prints the live https://learn-mcp-step-01.nazia-siraj.workers.dev/mcp URL
+```
+
+## Local & Live Test Results
+All tests passed against both local (`http://127.0.0.1:8787/mcp`) and live Worker (`https://learn-mcp-step-01.nazia-siraj.workers.dev/mcp`):
 
 | Test | Status |
 |------|--------|
-| Protocol initialize handshake | ✅ |
 | `tools/list` returns `greet` and `get_time` | ✅ |
-| `greet` with `name: "Nazia"` | ✅ |
+| `greet` with `name: "Nazia"` → `Hello, Nazia! 👋` | ✅ |
 | `get_time` default (UTC) | ✅ |
-| `get_time` with `timezone: "Asia/Kolkata"` | ✅ |
+| `get_time` with `timezone: "Asia/Kolkata"` / `Asia/Karachi` | ✅ |
 | `get_time` with invalid timezone (error handling) | ✅ |
+| 20 concurrent `greet` calls (`scripts/concurrent-test.mjs`) | ✅ 20/20 |
 | TypeScript typecheck (`npm run typecheck`) | ✅ |
-
-## Reflection
-
-**What I learned:**
-- How to scaffold a Cloudflare Worker with `wrangler`
-- Using `createMcpHandler` from `agents/mcp/server` with MCP SDK v2
-- Defining tools with Zod 4 schemas and `readOnlyHint` annotations
-- Testing MCP over Streamable HTTP with `curl` and the `Accept` header
-
-**What was hard:**
-- Remembering the `Accept: application/json, text/event-stream` header for curl
-- Understanding the stateless `createMcpHandler` factory pattern (fresh `McpServer` per request)
-
-**What I'll learn next:**
-- Step 02: Tool design best practices
-- Adding resources and prompts (Step 03)
-- Authentication with Better Auth (Step 04)
+| Deployed Live Worker endpoint (`https://learn-mcp-step-01.nazia-siraj.workers.dev/mcp`) | ✅ |
 
 ## Manual Steps Completed
-- [ ] `npx wrangler login` (browser authentication)
-- [ ] `npm run deploy` (deployment)
-- [ ] Added as Custom Connector in Claude Desktop
-- [ ] Added as Custom MCP server in ChatGPT
-- [ ] Tested "Greet me by name" in both clients
+- [x] `npx wrangler login` (browser authentication — logged in as naziasiraj1664@gmail.com)
+- [x] `npm run deploy` (deployed to https://learn-mcp-step-01.nazia-siraj.workers.dev/mcp)
+- [ ] Added as Custom Connector in Claude (Customize → Connectors)
+- [ ] Added as Custom MCP server in ChatGPT (Settings → Connectors / Plugins)
+- [ ] Tested "Please use the greet tool to greet Ayesha" in both clients
 - [ ] Tested "What time is it in Lahore?" in both clients
+- [ ] Saved screenshots as `claude.png` and `chatgpt.png` in the step folder
+- [ ] Committed, tagged `step-01-done`, pushed in GitHub Desktop; submitted the form
+
+Practice answers: 1 B, 2 D, 3 A, 4 C, 5 A, 6 C, 7 B, 8 D, 9 B, 10 C, 11 D, 12 C, 13 A, 14 A, 15 D
+
+## Reflection
+What I learned: how a stateless remote MCP server works — `createMcpHandler` builds a fresh `McpServer` per request, tools are defined with Zod 4 schemas and `readOnlyHint`, and MCP over Streamable HTTP is tested with curl plus the `Accept: application/json, text/event-stream` header.
+What was hard: remembering the `Accept` header (without it the server replies `-32000 Not Acceptable`), and understanding why the server must be created per request instead of once at module level — a shared server would let one user's name leak into another user's greeting.
+What I will learn next: Step 02 tool design, Step 03 resources and prompts, and Step 04 authentication with Better Auth.
