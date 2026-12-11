@@ -60,11 +60,11 @@ All tests passed against both local (`http://127.0.0.1:8787/mcp`) and live Worke
 ## Manual Steps Completed
 - [x] `npx wrangler login` (browser authentication — logged in as naziasiraj1664@gmail.com)
 - [x] `npm run deploy` (deployed to https://learn-mcp-step-01.nazia-siraj.workers.dev/mcp)
-- [ ] Added as Custom Connector in Claude (Customize → Connectors)
-- [ ] Added as Custom MCP server in ChatGPT (Settings → Connectors / Plugins)
-- [ ] Tested "Please use the greet tool to greet Ayesha" in both clients
-- [ ] Tested "What time is it in Lahore?" in both clients
-- [ ] Saved screenshots as `claude.png` and `chatgpt.png` in the step folder
+- [x] Added as Custom Connector in Claude (Customize → Connectors)
+- [x] Added as Custom MCP server in ChatGPT (Settings → Connectors / Plugins)
+- [x] Tested "Please use the greet tool to greet Ayesha" in both clients
+- [x] Tested "What time is it in Lahore?" in both clients
+- [x] Saved screenshots as `claude.png` and `chatgpt.png` in the step folder
 - [ ] Committed, tagged `step-01-done`, pushed in GitHub Desktop; submitted the form
 
 Practice answers: 1 B, 2 D, 3 A, 4 C, 5 A, 6 C, 7 B, 8 D, 9 B, 10 C, 11 D, 12 C, 13 A, 14 A, 15 D
