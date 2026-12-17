@@ -1,0 +1,33 @@
+{
+	"name": "learn-mcp-step-04",
+	"version": "0.0.0",
+	"private": true,
+	"scripts": {
+		"deploy": "cf deploy",
+		"dev": "cf dev",
+		"format": "oxfmt --write .",
+		"lint:fix": "oxlint --fix",
+		"typecheck": "cf workers types && tsc"
+	},
+	"type": "module",
+	"dependencies": {
+		"@better-auth/cimd": "^1.0.0",
+		"@better-auth/mcp": "^1.0.0",
+		"@modelcontextprotocol/server": "2.3.1",
+		"better-auth": "^1.7.30",
+		"drizzle-orm": "^0.45.4",
+		"zod": "^4.6.7"
+	},
+	"devDependencies": {
+		"@cloudflare/vite-plugin": "^2.1.0",
+		"@cloudflare/workers-types": "latest",
+		"@types/node": "^22.0.0",
+		"cf": "^1.1.0",
+		"oxfmt": "^0.56.0",
+		"oxlint": "^1.71.0",
+		"typescript": "^7.0.0"
+	},
+	"overrides": {
+		"zod": "^4.6.7"
+	}
+}
