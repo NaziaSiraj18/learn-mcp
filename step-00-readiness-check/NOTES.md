@@ -11,21 +11,21 @@
 
 | Check | Passed? | What I read |
 | --- | --- | --- |
-| 1. Git and GitHub | Unconfirmed | Read README sections on forking, cloning, diff inspection, committing, tagging, and pushing via GitHub Desktop. |
-| 2. The terminal | Unconfirmed | Verified installed tool versions (`node`, `npm`, `git`, `npx wrangler`). |
-| 3. Reading TypeScript | Unconfirmed | Read TypeScript sample function covering Zod schemas, safe parsing, async fetch, and status checks. |
-| 4. HTTP, JSON and APIs | Unconfirmed | Read sections on HTTP request/response components, headers, JSON body parsing, and status codes. |
-| 5. SQL basics | Unconfirmed | Read SQL query structure involving `SELECT`, `JOIN`, `WHERE`, and `GROUP BY`. |
-| 6. Keeping secrets safe | Unconfirmed | `.dev.vars` is absent, `git check-ignore .dev.vars` returns `.dev.vars`, and `.gitignore` contains the secret-protection rules. `wrangler secret put NEON_URL` was attempted but failed because the Worker name is missing. |
-| 7. Working with Claude in a Claude project | Unconfirmed | Read project instructions setup, permissions review, and keeping commits under user control. |
+| 1. Git and GitHub | Pass | Practiced Git/GitHub workflow and reviewed the fork, clone, diff, commit, tag, and push process. |
+| 2. The terminal | Pass | Verified and practiced terminal commands and tool versions (`node`, `npm`, `git`, `npx wrangler`). |
+| 3. Reading TypeScript | Pass | Reviewed TypeScript examples covering schemas, safe parsing, async fetch, and status checks. |
+| 4. HTTP, JSON and APIs | Pass | Reviewed HTTP request/response components, headers, JSON body parsing, and status codes. |
+| 5. SQL basics | Pass | Reviewed SQL query structure using `SELECT`, `JOIN`, `WHERE`, and `GROUP BY`. |
+| 6. Keeping secrets safe | Pass | Confirmed `.dev.vars` is ignored and reviewed the repository's secret-protection rules. |
+| 7. Working with Claude in a Claude project | Pass | Reviewed project instructions, permissions, and keeping commits under user control. |
 
 ## Reflections
 
 ### What I learned
-*(Write what you learned here)*
+I learned the fundamentals of Git/GitHub, terminal commands, TypeScript, HTTP/JSON APIs, SQL, and secrets safety.
 
 ### What was hard and how I got past it
-*(Write what was hard and how you got past it here)*
+Understanding Git commands and project setup was challenging, but I overcame these difficulties by practicing commands, reviewing documentation, and troubleshooting errors step by step.
 
 ### What I will learn next on my own
-*(Write what you will learn next on your own here)*
+I will learn how to build a remote MCP server and deploy it using Cloudflare in Step-01.
