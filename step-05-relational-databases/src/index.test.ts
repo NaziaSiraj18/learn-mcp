@@ -1,303 +1,215 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { Hono } from 'hono';
+import { describe, it, expect } from 'vitest';
 import { createMcpHandler } from '@modelcontextprotocol/server';
-import { auth } from './auth';
-import { createServer } from './index';
+import app, { createServer, type Env } from './index';
 
-type Env = {
-  DB: any;
-  DATABASE_URL: string;
-};
+const ALL_QUESTIONS = [
+  'monthly_revenue',
+  'top_products',
+  'top_customers',
+  'revenue_by_category',
+  'orders_count',
+  'average_order_value',
+  'revenue_by_city',
+  'best_selling_day',
+  'product_revenue_ranking',
+  'customer_order_counts',
+] as const;
 
-// Mock pool for tests that don't need real DB
-const mockPool = {
-  connect: async () => ({
-    query: async () => ({ rows: [] }),
-    release: async () => {},
-  }),
-  end: async () => {},
-};
+const HAS_DB = Boolean(process.env.DATABASE_URL);
+
+function makeEnv(): Env {
+  return {
+    DB: null as unknown as Env['DB'],
+    DATABASE_URL: process.env.DATABASE_URL ?? '',
+  };
+}
+
+async function sendMcpRequest(
+  body: Record<string, unknown>,
+  orgId: string | null,
+) {
+  const env = makeEnv();
+  const handler = createMcpHandler(() => createServer(env, { orgId }));
+  const request = new Request('https://example.com/mcp', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      ...body,
+    }),
+  });
+
+  const response = await handler.fetch(request);
+  const text = await response.text();
+  const dataLine = text
+    .split(/\r?\n/)
+    .find((line) => line.startsWith('data: '));
+  const payload = JSON.parse(dataLine ? dataLine.slice(6) : text);
+  return { response, payload };
+}
 
 describe('Step 05 MCP Server', () => {
-  let orgId: string;
-  let testOrgId: string;
-
-  beforeEach(async () => {
-    // Insert test org into the test database if DATABASE_URL is available
-    if (process.env.DATABASE_URL) {
-      // Assume migrations have been applied; organizations table with org_demo should exist
-      testOrgId = 'org_demo';
-      orgId = testOrgId;
-    } else {
-      // No database - use mock IDs
-      testOrgId = 'test-org-mock';
-      orgId = testOrgId;
-    }
-  });
-
-  afterEach(async () => {
-    // No cleanup needed for mock
-  });
-
   describe('Tool Registration', () => {
-    it('should register three MCP tools', () => {
-      const server = createServer({ DB: null as any, DATABASE_URL: '' });
-      expect(server).toBeDefined();
+    it('lists all three read-only tools without dummy input fields', async () => {
+      const { response, payload } = await sendMcpRequest(
+        { method: 'tools/list' },
+        null,
+      );
+
+      expect(response.ok).toBe(true);
+      const tools = payload.result?.tools;
+      expect(Array.isArray(tools)).toBe(true);
+      expect(tools.map((t: { name: string }) => t.name).sort()).toEqual([
+        'answer_business_question',
+        'compare_designs',
+        'describe_schema',
+      ]);
+
+      for (const tool of tools) {
+        expect(tool.annotations?.readOnlyHint).toBe(true);
+        expect(tool.inputSchema?.properties?._).toBeUndefined();
+      }
     });
   });
 
-  describe('describe_schema Tool', () => {
-    it('should return schema information', async () => {
-      const env: Env = {
-        DB: null as any,
-        DATABASE_URL: process.env.DATABASE_URL!,
-      };
-
-      const server = createServer(env);
-      const handler = createMcpHandler(() => server);
-
-      const request = new Request('https://example.com/mcp', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json, text/event-stream',
+  describe('Authentication Enforcement', () => {
+    it('rejects unauthenticated describe_schema calls without falling back to org_demo', async () => {
+      const { response, payload } = await sendMcpRequest(
+        {
+          method: 'tools/call',
+          params: { name: 'describe_schema', arguments: {} },
         },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: 1,
-          method: 'tools/list',
-        }),
-      });
-
-      const response = await handler.fetch(request);
-      // Streamable HTTP may return text/event-stream, so extract JSON from SSE data lines
-      const text = await response.text();
-      const lines = text.split('\n');
-      const dataLine = lines.find(line => line.startsWith('data: '));
-      const data = JSON.parse(dataLine ? dataLine.substring(6) : text);
-      console.error('=== DEBUG RESPONSE ===');
-      console.error('Status:', response.status);
-      console.error('Ok:', response.ok);
-      console.error('Data:', JSON.stringify(data, null, 2));
+        null,
+      );
 
       expect(response.ok).toBe(true);
-      expect(data.result).toBeDefined();
-      expect(Array.isArray(data.result.tools)).toBe(true);
+      expect(payload.result?.isError).toBe(true);
+      expect(payload.result?.content?.[0]?.text).toMatch(/Unauthenticated/i);
+    });
 
-      const tools = data.result.tools;
-      const toolNames = tools.map((t: any) => t.name);
-      expect(toolNames).toContain('describe_schema');
-      expect(toolNames).toContain('answer_business_question');
-      expect(toolNames).toContain('compare_designs');
+    it('rejects unauthenticated answer_business_question calls', async () => {
+      const { payload } = await sendMcpRequest(
+        {
+          method: 'tools/call',
+          params: {
+            name: 'answer_business_question',
+            arguments: { questionType: 'monthly_revenue' },
+          },
+        },
+        null,
+      );
+
+      expect(payload.result?.isError).toBe(true);
+      expect(payload.result?.content?.[0]?.text).toMatch(/Unauthenticated/i);
+    });
+
+    it('rejects invalid questionType enum values', async () => {
+      const { payload } = await sendMcpRequest(
+        {
+          method: 'tools/call',
+          params: {
+            name: 'answer_business_question',
+            arguments: { questionType: 'compare_designs' },
+          },
+        },
+        'org_demo',
+      );
+
+      expect(payload.error || payload.result?.isError).toBeTruthy();
     });
   });
 
-  describe('answer_business_question Tool', () => {
-    it('should handle monthly_revenue question', async () => {
-      const env: Env = {
-        DB: null as any,
-        DATABASE_URL: process.env.DATABASE_URL!,
-      };
-
-      const server = createServer(env);
-      const handler = createMcpHandler(() => server);
-
-      const request = new Request('https://example.com/mcp', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json, text/event-stream',
-        },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: 1,
+  describe.skipIf(!HAS_DB)('Live Database Tools (org_demo)', () => {
+    it('describe_schema returns public and staging tables with keys and constraints', async () => {
+      const { payload } = await sendMcpRequest(
+        {
           method: 'tools/call',
-          params: {
-            name: 'answer_business_question',
-            arguments: {
-              questionType: 'monthly_revenue',
+          params: { name: 'describe_schema', arguments: {} },
+        },
+        'org_demo',
+      );
+
+      expect(payload.result?.isError).not.toBe(true);
+      const tables = payload.result?.structuredContent?.tables as Array<{
+        schema: string;
+        table: string;
+        constraints: Array<{ type: string }>;
+      }>;
+      expect(Array.isArray(tables)).toBe(true);
+
+      const qualified = tables.map((t) => `${t.schema}.${t.table}`);
+      expect(qualified).toContain('public.customers');
+      expect(qualified).toContain('public.categories');
+      expect(qualified).toContain('public.products');
+      expect(qualified).toContain('public.orders');
+      expect(qualified).toContain('public.order_items');
+      expect(qualified).toContain('staging.flat_sales');
+
+      const orderItems = tables.find((t) => t.table === 'order_items');
+      const types = new Set(orderItems?.constraints.map((c) => c.type));
+      expect(types.has('PRIMARY KEY')).toBe(true);
+      expect(types.has('FOREIGN KEY')).toBe(true);
+      expect(types.has('CHECK')).toBe(true);
+    }, 15000);
+
+    it.each(ALL_QUESTIONS)(
+      'answer_business_question succeeds for %s',
+      async (questionType) => {
+        const { payload } = await sendMcpRequest(
+          {
+            method: 'tools/call',
+            params: {
+              name: 'answer_business_question',
+              arguments: { questionType },
             },
           },
-        }),
-      });
+          'org_demo',
+        );
 
-      const response = await handler.fetch(request);
-      // Streamable HTTP may return text/event-stream, so extract JSON from SSE data lines
-      const text = await response.text();
-      const lines = text.split('\n');
-      const dataLine = lines.find(line => line.startsWith('data: '));
-      const data = JSON.parse(dataLine ? dataLine.substring(6) : text);
+        expect(payload.result?.isError).not.toBe(true);
+        const structured = payload.result?.structuredContent;
+        expect(structured?.questionType).toBe(questionType);
+        expect(Array.isArray(structured?.rows)).toBe(true);
+        expect(structured?.rowCount).toBeGreaterThan(0);
+      },
+      15000,
+    );
 
-      expect(response.ok).toBe(true);
-      expect(data.result).toBeDefined();
-    });
-
-    it('should handle top_products question', async () => {
-      const env: Env = {
-        DB: null as any,
-        DATABASE_URL: process.env.DATABASE_URL!,
-      };
-
-      const server = createServer(env);
-      const handler = createMcpHandler(() => server);
-
-      const request = new Request('https://example.com/mcp', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json, text/event-stream',
-        },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: 1,
-          method: 'tools/call',
-          params: {
-            name: 'answer_business_question',
-            arguments: {
-              questionType: 'top_products',
-            },
-          },
-        }),
-      });
-
-      const response = await handler.fetch(request);
-      // Streamable HTTP may return text/event-stream, so extract JSON from SSE data lines
-      const text = await response.text();
-      const lines = text.split('\n');
-      const dataLine = lines.find(line => line.startsWith('data: '));
-      const data = JSON.parse(dataLine ? dataLine.substring(6) : text);
-
-      expect(response.ok).toBe(true);
-      expect(data.result).toBeDefined();
-    }, 10000);
-
-    it('should handle compare_designs question', async () => {
-      const env: Env = {
-        DB: null as any,
-        DATABASE_URL: process.env.DATABASE_URL!,
-      };
-
-      const server = createServer(env);
-      const handler = createMcpHandler(() => server);
-
-      const request = new Request('https://example.com/mcp', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json, text/event-stream',
-        },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: 1,
-          method: 'tools/call',
-          params: {
-            name: 'answer_business_question',
-            arguments: {
-              questionType: 'compare_designs',
-            },
-          },
-        }),
-      });
-
-      const response = await handler.fetch(request);
-      // Streamable HTTP may return text/event-stream, so extract JSON from SSE data lines
-      const text = await response.text();
-      const lines = text.split('\n');
-      const dataLine = lines.find(line => line.startsWith('data: '));
-      const data = JSON.parse(dataLine ? dataLine.substring(6) : text);
-
-      expect(response.ok).toBe(true);
-      expect(data.result).toBeDefined();
-    });
-  });
-
-  describe('compare_designs Tool', () => {
-    it('should detect anomalies in flat design', async () => {
-      const env: Env = {
-        DB: null as any,
-        DATABASE_URL: process.env.DATABASE_URL!,
-      };
-
-      const server = createServer(env);
-      const handler = createMcpHandler(() => server);
-
-      const request = new Request('https://example.com/mcp', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json, text/event-stream',
-        },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: 1,
+    it('compare_designs returns flat vs normalized results and real anomalies', async () => {
+      const { payload } = await sendMcpRequest(
+        {
           method: 'tools/call',
           params: {
             name: 'compare_designs',
-            arguments: {},
+            arguments: { questionType: 'revenue_by_city' },
           },
-        }),
-      });
-
-      const response = await handler.fetch(request);
-      // Streamable HTTP may return text/event-stream, so extract JSON from SSE data lines
-      const text = await response.text();
-      const lines = text.split('\n');
-      const dataLine = lines.find(line => line.startsWith('data: '));
-      const data = JSON.parse(dataLine ? dataLine.substring(6) : text);
-
-      expect(response.ok).toBe(true);
-      expect(data.result).toBeDefined();
-    });
-  });
-
-  describe('Authentication', () => {
-    it('should require authentication for all tools', async () => {
-      const env: Env = {
-        DB: null as any,
-        DATABASE_URL: process.env.DATABASE_URL!,
-      };
-
-      const server = createServer(env);
-      const handler = createMcpHandler(() => server);
-
-      const request = new Request('https://example.com/mcp', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json, text/event-stream',
         },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: 1,
-          method: 'tools/call',
-          params: {
-            name: 'answer_business_question',
-            arguments: {
-              questionType: 'monthly_revenue',
-            },
-          },
-        }),
-      });
+        'org_demo',
+      );
 
-      const response = await handler.fetch(request);
-      // Streamable HTTP may return text/event-stream, so extract JSON from SSE data lines
-      const text = await response.text();
-      const lines = text.split('\n');
-      const dataLine = lines.find(line => line.startsWith('data: '));
-      const data = JSON.parse(dataLine ? dataLine.substring(6) : text);
-
-      expect(response.ok).toBe(true);
-    });
+      expect(payload.result?.isError).not.toBe(true);
+      const data = payload.result?.structuredContent;
+      expect(data?.flatRowCount).toBeGreaterThanOrEqual(6);
+      expect(data?.anomalies?.firstNormalFormViolations.length).toBeGreaterThan(0);
+      expect(data?.anomalies?.customerCityConflicts.length).toBeGreaterThan(0);
+      expect(data?.anomalies?.productCategoryConflicts.length).toBeGreaterThan(0);
+      expect(data?.anomalies?.priceDriftAcrossRows.length).toBeGreaterThan(0);
+      expect(data?.flatResults.length).toBeGreaterThan(data?.normalizedResults.length);
+    }, 15000);
   });
 
   describe('Health Check', () => {
-    it('should respond to health check endpoint', async () => {
-      const app = new Hono<{ Bindings: Env }>();
-      app.get('/', (c) => c.json({ status: 'ok', message: 'Learn MCP Step 05 is running' }));
-
+    it('responds with ok status on /', async () => {
       const request = new Request('https://example.com/');
-      const response = await app.fetch(request);
-      const data: any = await response.json();
+      const response = await app.fetch(request, makeEnv());
+      const data = (await response.json()) as {
+        status: string;
+        message: string;
+      };
 
       expect(response.ok).toBe(true);
       expect(data.status).toBe('ok');
