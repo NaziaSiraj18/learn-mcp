@@ -1,13 +1,13 @@
 import { McpServer, ResourceTemplate, createMcpHandler } from "@modelcontextprotocol/server";
+import type { AuthInfo } from "@modelcontextprotocol/server";
+import { requireMcpAuth } from "@better-auth/mcp";
 import { z } from "zod";
-import { auth, fetchClientMetadataResource } from "./auth";
-import { drizzle } from "drizzle-orm/d1";
+import { auth, resolveBaseUrl, type AuthEnv } from "./auth";
+import { renderConsentPage, renderLoginPage } from "./pages";
 
-interface Env {
-	DB: D1Database;
+interface Env extends AuthEnv {
 	NOTES: KVNamespace;
 }
-type BetterAuthInstance = ReturnType<typeof auth>;
 
 // Note type, matching Step 03 definition
 interface Note {
@@ -33,37 +33,11 @@ interface AuthContext {
 	role?: string;
 }
 
-// Extract auth context from the BetterAuth session
-function getAuthContext(request: Request, authInstance: any): AuthContext | null {
-	// Try to get the session from the request headers
-	const authHeader = request.headers.get("authorization");
-	if (!authHeader) return null;
-
-	try {
-		// Better Auth with mcp() plugin sets session info on the request
-		// Extract userId, orgId and role from the verified session
-		const session = authInstance.getSession?.(request) || {};
-		const userId = session.userId ?? session.id ?? "";
-		const orgId = session.orgId ?? session.organization ?? "";
-		const role = session.role ?? session.organizationRole ?? "";
-
-		if (!userId) return null;
-
-		return { userId, orgId, role };
-	} catch {
-		return null;
-	}
-}
-
 function createServer(env: Env, authContext?: AuthContext) {
-	const db = env.DB;
 	const orgId = authContext?.orgId ?? "";
 	const userId = authContext?.userId ?? "";
-	const role = authContext?.role ?? "";
 
-	// If no auth context provided, try to extract from session per-request
-	// (happens when createServer is called from the per-request thunk)
-	const authInstance = auth(db);
+	// If no auth context provided, defaults are empty (never fall back to another tenant)
 	const server = new McpServer(
 		{
 			name: "Learn MCP Step 04",
@@ -462,55 +436,142 @@ function createServer(env: Env, authContext?: AuthContext) {
 }
 
 export default {
-	async fetch(request: Request, env: Env, ctx: ExecutionContext) {
+	async fetch(request: Request, env: Env) {
 		const url = new URL(request.url);
-		const authInstance = auth(env.DB);
+		const origin = url.origin;
+		const baseURL = resolveBaseUrl(env, origin);
+		const authInstance = auth(env, origin);
 
-		// Handle Better Auth routes (login, authorize, token, etc.)
-		if (url.pathname.startsWith("/auth") || url.pathname.startsWith("/api/auth")) {
+		if (url.pathname === "/") {
+			return new Response(
+				JSON.stringify({ status: "ok", message: "Learn MCP Step 04 is running" }),
+				{ headers: { "Content-Type": "application/json" } },
+			);
+		}
+
+		if (url.pathname === "/login") {
+			return new Response(renderLoginPage(), {
+				headers: { "Content-Type": "text/html; charset=utf-8" },
+			});
+		}
+
+		if (url.pathname === "/consent") {
+			return new Response(renderConsentPage(), {
+				headers: { "Content-Type": "text/html; charset=utf-8" },
+			});
+		}
+
+		// Standard OAuth 2.1 / OIDC / RFC 9728 discovery endpoints (+ root aliases
+		// and CORS for ChatGPT/Claude discovery probes).
+		if (url.pathname.startsWith("/.well-known/")) {
+			let targetRequest = request;
+			if (
+				url.pathname === "/.well-known/oauth-authorization-server" ||
+				url.pathname === "/.well-known/openid-configuration" ||
+				url.pathname === "/.well-known/openid-configuration/api/auth"
+			) {
+				const suffix = url.pathname.includes("openid-configuration")
+					? "/api/auth/.well-known/openid-configuration"
+					: "/api/auth/.well-known/oauth-authorization-server";
+				const rewritten = new URL(suffix + url.search, origin);
+				targetRequest = new Request(rewritten.toString(), {
+					method: request.method,
+					headers: request.headers,
+				});
+			}
+			const res = await authInstance.handler(targetRequest);
+			const headers = new Headers(res.headers);
+			headers.set("Access-Control-Allow-Origin", "*");
+			return new Response(res.body, {
+				status: res.status,
+				statusText: res.statusText,
+				headers,
+			});
+		}
+
+		if (url.pathname.startsWith("/api/auth/") || url.pathname === "/api/auth") {
 			return authInstance.handler(request);
 		}
 
-		// Handle OAuth Client Metadata Discovery (RFC 8414) for ChatGPT and other hosts
-		// ChatGPT discovers OAuth settings from .well-known/oauth-client-information
-		if (url.pathname.startsWith("/.well-known/oauth-client-information")) {
-			const metadata = await fetchClientMetadataResource(request.url);
-			return metadata;
+		// Check cookie session if no Bearer token was supplied
+		const hasBearer = /^Bearer\s+/i.test(request.headers.get("authorization") ?? "");
+		if (!hasBearer) {
+			try {
+				const session = await authInstance.api.getSession({ headers: request.headers });
+				const activeOrgId = session?.session?.activeOrganizationId ?? null;
+				const userId = session?.user?.id ?? null;
+				if (activeOrgId && userId) {
+					const memberRow = await env.DB.prepare(
+						`SELECT role FROM member WHERE organizationId = ? AND userId = ? LIMIT 1`,
+					)
+						.bind(activeOrgId, userId)
+						.first<{ role: string }>();
+					const authContext: AuthContext = {
+						userId,
+						orgId: activeOrgId,
+						role: memberRow?.role ?? "member",
+					};
+					const authInfo: AuthInfo = {
+						token: session?.session?.token ?? "",
+						clientId: "learn-mcp-step-04",
+						scopes: [],
+						extra: authContext as unknown as Record<string, unknown>,
+					};
+					const handler = createMcpHandler(() => createServer(env, authContext));
+					return handler.fetch(request, { authInfo });
+				}
+			} catch (err) {
+				console.error("Session lookup failed:", err);
+			}
 		}
 
-		// Handle OAuth Authorization Server Discovery for ChatGPT
-		if (url.pathname.startsWith("/.well-known/oauth-authorization-server")) {
-			// Return authorization server metadata
-			const metadata = {
-				issuer: "https://learn-mcp-step-04.nazia-siraj.workers.dev",
-				authorization_endpoint: "https://learn-mcp-step-04.nazia-siraj.workers.dev/auth/authorize",
-				token_endpoint: "https://learn-mcp-step-04.nazia-siraj.workers.dev/auth/token",
-				jwks_uri: "https://learn-mcp-step-04.nazia-siraj.workers.dev/.well-known/jwks",
-				registration_endpoint: "https://learn-mcp-step-04.nazia-siraj.workers.dev/auth/register",
-			};
-			return new Response(JSON.stringify(metadata), {
-				headers: { "Content-Type": "application/json" },
-			});
-		}
+		// Protect /mcp with Better Auth OAuth Bearer verification (returns 401 with
+		// RFC 9728 WWW-Authenticate header so ChatGPT/Claude discover OAuth).
+		const protectedHandler = requireMcpAuth(
+			authInstance,
+			async (req, claims) => {
+				const userId = typeof claims.sub === "string" ? claims.sub : null;
+				let orgId: string | null = null;
+				let role = "member";
+				if (userId) {
+					const memberRow = await env.DB.prepare(
+						`SELECT organizationId, role FROM member WHERE userId = ? LIMIT 1`,
+					)
+						.bind(userId)
+						.first<{ organizationId: string; role: string }>();
+					orgId = memberRow?.organizationId ?? null;
+					role = memberRow?.role ?? "member";
+				}
+				if (!userId || !orgId) {
+					return new Response(
+						JSON.stringify({
+							jsonrpc: "2.0",
+							error: {
+								code: -32001,
+								message:
+									"No organization found for this user. Sign in at /login to create a company.",
+							},
+							id: null,
+						}),
+						{
+							status: 403,
+							headers: { "Content-Type": "application/json" },
+						},
+					);
+				}
+				const authContext: AuthContext = { userId, orgId, role };
+				const authInfo: AuthInfo = {
+					token: req.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "",
+					clientId: typeof claims.azp === "string" ? claims.azp : "learn-mcp-step-04",
+					scopes: typeof claims.scope === "string" ? claims.scope.split(" ").filter(Boolean) : [],
+					extra: authContext as unknown as Record<string, unknown>,
+				};
+				const handler = createMcpHandler(() => createServer(env, authContext));
+				return handler.fetch(req, { authInfo });
+			},
+			{ issuer: baseURL, resource: `${baseURL}/mcp` },
+		);
 
-		// Handle JWKS endpoint discovery
-		if (url.pathname.startsWith("/.well-known/jwks")) {
-			// Return JWKS metadata - in production this would serve actual keys
-			// For now, return empty JWKS compatible structure
-			const jwks = {
-				keys: [],
-			};
-			return new Response(JSON.stringify(jwks), {
-				headers: { "Content-Type": "application/json" },
-			});
-		}
-
-		const authContext = getAuthContext(request, authInstance);
-		// Pass authContext to createServer; if null, createServer will use empty defaults
-		const handler = createMcpHandler(() => createServer(env, authContext ?? undefined));
-		return handler.fetch(request);
+		return protectedHandler(request);
 	},
-} satisfies ExportedHandler<Env, {
-	DB: D1Database;
-	NOTES: KVNamespace;
-}>;
+} satisfies ExportedHandler<Env>;
