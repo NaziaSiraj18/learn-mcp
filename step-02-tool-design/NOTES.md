@@ -75,6 +75,12 @@ script, so KV is left clean.
 
 1 B, 2 A, 3 C, 4 D, 5 A, 6 B, 7 D, 8 A, 9 C, 10 D, 11 A, 12 C, 13 D, 14 C, 15 B
 
+## Chat Evidence
+
+- `step-02-chat-claude.png` — Claude created, listed, and opened the Karachi Foods note using the Step-02 MCP tools.
+- `step-02-chat-chatgpt.png` — ChatGPT created, listed, and opened the Karachi Foods note using the Step-02 MCP tools.
+- Required submission copies: `claude.png` and `chatgpt.png`.
+
 ## Submission checklist
 
 - [x] Code copied from Step 01 into `step-02-tool-design/`, deployed as its own
