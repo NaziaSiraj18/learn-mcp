@@ -73,3 +73,9 @@ What was hard: Getting the Zod 4 schema boundaries right for tool inputs/outputs
 What I will learn next: How skills over MCP (step 10) differ from prompts — skills run on the server and save the client the cost of running the procedure in the model, while prompts are user-controlled templates that the model (or user) invokes from a menu. I'll also explore how D1 auth (step 4) and Neon databases (step 5) integrate with the same MCP server pattern, and how per-company isolation works with KV keys prefixed by `orgId`.
 
 ---
+
+## Chat Evidence
+
+- `step-03-chat-claude.png` — Claude created the Weekly Meeting note and reported that resource attachment and prompt execution were unavailable in the current client.
+- `step-03-chat-chatgpt.png` — ChatGPT created the Weekly Meeting note and reported the same client-side resource/prompt limitation.
+- Required submission copies: `claude.png` and `chatgpt.png`.
