@@ -54,6 +54,11 @@ export const fetchClientMetadataResource = async (
 	}
 	return fetch(url.toString(), {
 		...init,
+		headers: {
+			Accept: "application/json",
+			"User-Agent": "learn-mcp-step-04-cimd/1.0",
+			...(init?.headers ?? {}),
+		},
 		redirect: "error",
 	});
 };
