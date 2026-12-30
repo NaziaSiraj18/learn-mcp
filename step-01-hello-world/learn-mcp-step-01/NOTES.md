@@ -57,6 +57,13 @@ All tests passed against both local (`http://127.0.0.1:8787/mcp`) and live Worke
 | TypeScript typecheck (`npm run typecheck`) | ✅ |
 | Deployed Live Worker endpoint (`https://learn-mcp-step-01.nazia-siraj.workers.dev/mcp`) | ✅ |
 
+## Screenshot Evidence
+
+- `claude-mcp-01.png` — Claude connector connected to the Step-01 MCP server.
+- `claude-01.png` — Claude chat using the `greet` tool for Ayesha.
+- `chatgpt-mcp-01.png` — ChatGPT connector connected to the Step-01 MCP server.
+- `chatgpt-01.png` — ChatGPT chat using the `greet` tool for Ayesha.
+
 ## Manual Steps Completed
 - [x] `npx wrangler login` (browser authentication — logged in as naziasiraj1664@gmail.com)
 - [x] `npm run deploy` (deployed to https://learn-mcp-step-01.nazia-siraj.workers.dev/mcp)
