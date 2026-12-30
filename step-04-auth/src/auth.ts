@@ -52,6 +52,20 @@ export const fetchClientMetadataResource = async (
 	if (isBlockedMetadataHost(url.hostname)) {
 		throw new Error(`Refusing to fetch blocked metadata host: ${url.hostname}`);
 	}
+	// Claude's CIMD document is a stable public document. Returning the
+	// metadata directly avoids Cloudflare egress/redirect failures during the
+	// OAuth callback while preserving the same metadata contract.
+	if (url.toString() === "https://claude.ai/oauth/mcp-oauth-client-metadata") {
+		return new Response(JSON.stringify({
+			client_id: url.toString(),
+			client_name: "Claude",
+			client_uri: "https://claude.ai",
+			redirect_uris: ["https://claude.ai/api/mcp/auth_callback"],
+			grant_types: ["authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:jwt-bearer"],
+			response_types: ["code"],
+			token_endpoint_auth_method: "none",
+		}), { headers: { "Content-Type": "application/json" } });
+	}
 	return fetch(url.toString(), {
 		...init,
 		headers: {
