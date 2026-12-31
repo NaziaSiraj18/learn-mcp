@@ -181,9 +181,9 @@ export function renderConsentPage(): string {
     <h1>Authorize MCP Access</h1>
     <p>An AI client is requesting access to your account notes in <strong>Account Notes MCP (Step 04)</strong>.</p>
     <div id="scopes" class="scopes"></div>
-    <div class="actions">
-      <button class="deny" id="deny-btn">Deny</button>
-      <button class="allow" id="allow-btn">Allow</button>
+    <div class="actions" aria-label="Authorization decision">
+      <button class="allow" id="allow-btn" type="button" autofocus>Allow and connect</button>
+      <button class="deny" id="deny-btn" type="button">Deny</button>
     </div>
     <div id="msg" class="msg"></div>
   </div>
@@ -211,10 +211,11 @@ export function renderConsentPage(): string {
         msg.textContent = data.message || 'Consent request failed.';
         return;
       }
-      if (data.redirectURI) {
-        window.location.href = data.redirectURI;
-      } else if (data.redirect && data.url) {
-        window.location.href = data.url;
+      const redirectURL = data.redirectURI || (data.redirect && data.url ? data.url : null);
+      if (redirectURL) {
+        window.location.assign(redirectURL);
+      } else {
+        msg.textContent = 'Authorization completed without a redirect. Return to Claude and refresh the connector.';
       }
     }
 
