@@ -2,6 +2,10 @@ Live `/mcp` URL: `https://learn-mcp-step-05.nazia-siraj.workers.dev/mcp`
 
 # Step 05 — Relational Databases and Normal Forms
 
+## Supporting documentation
+
+- [Operations runbook](operations-runbook.md)
+
 ## 1NF (First Normal Form)
 
 **Rule:** Each cell holds one atomic (indivisible) value, and there are no repeating groups.

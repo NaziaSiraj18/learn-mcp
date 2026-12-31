@@ -3,6 +3,12 @@
 ## Live MCP URL
 https://learn-mcp-step-04.nazia-siraj.workers.dev/mcp
 
+## Supporting documentation
+
+- [Implementation summary](implementation-summary.md)
+- [Operations checklist](operations-checklist.md)
+- [Verification runbook](verification-runbook.md)
+
 ## Automated verification
 
 - `npm run typecheck`: passed.
